@@ -1507,7 +1507,7 @@ function renderEdit(){
         <div class="row" style="margin-top:6px">${k.matin!==false?'<span class="pill m">☀️ matin</span>':""}${k.midi===true && t.midiOn?'<span class="pill ok">🕛 midi</span>':""}${k.soir!==false?'<span class="pill s">🌙 soir</span>':""}
           <span class="small muted">${(k.contacts||[]).filter(c=>c.tel).length} contact(s)</span></div>
         ${(() => { const td = dayKey(new Date()); const nx = (k.absences||[]).filter(x => (x.au || x.du) >= td).sort((a,b) => a.du < b.du ? -1 : 1)[0]; return nx ? `<div style="margin-top:6px"><span class="pill" style="background:#ffe7d6;color:var(--warn)">📅 Absent ${esc(absTxt(nx))}</span></div>` : ""; })()}</div>
-      <div class="ord" style="gap:6px"><button class="btn sm" data-act="editKid" data-i="${i}">✏️</button>${STANDALONE && (k.contacts||[]).some(c => c.tel) ? `<button class="btn sm" data-act="vcfKid" data-id="${k.id}" title="Ajouter aux contacts du téléphone">📇</button>` : ""}</div></div></div>`;
+      <div class="ord" style="gap:6px"><button class="btn sm" data-act="editKid" data-i="${i}">✏️</button><button class="btn sm" data-act="copyKid" data-i="${i}" title="Copier cet enfant vers une autre tournée">📋</button>${STANDALONE && (k.contacts||[]).some(c => c.tel) ? `<button class="btn sm" data-act="vcfKid" data-id="${k.id}" title="Ajouter aux contacts du téléphone">📇</button>` : ""}</div></div></div>`;
   });
   const soirKids = eligible(t, "soir");
   if (soirKids.length > 1){
@@ -3156,6 +3156,27 @@ document.addEventListener("click", e => {
     case "delTourOk": S.tournees = S.tournees.filter(t => t.id !== sub.id); sub = null; save(); closeSheet(); render(); break;
     case "addKid": kidForm(-1); break;
     case "editKid": kidForm(i); break;
+    case "copyKid": {
+      const src = tour(sub.id).enfants[i]; if (!src) break;
+      const autres = S.tournees.filter(x => x.id !== sub.id);
+      if (!autres.length){ toast("Il n'y a pas d'autre tournée où copier cet enfant"); break; }
+      openSheet(`<h2>Copier ${esc(kidName(src))} vers…</h2>
+        <p class="small muted" style="margin-top:0">Toutes ses données familiales sont copiées : coordonnées, contacts, semaines alternées et autres adresses. Ses absences ne sont pas copiées. Vous changerez ensuite ses horaires et lieux dans la tournée choisie.</p>
+        ${autres.map(x => `<button class="btn w100" style="margin-top:6px" data-act="copyKidTo" data-i="${i}" data-id="${x.id}">${esc(x.nom || "Tournée")}</button>`).join("")}
+        <button class="btn w100" style="margin-top:8px" data-act="close">Annuler</button>`);
+      break;
+    }
+    case "copyKidTo": {
+      const src = tour(sub.id).enfants[i], dst = tour(id); if (!src || !dst) break;
+      const clone = JSON.parse(JSON.stringify(src));
+      clone.id = uid(); clone.absences = [];
+      if (!dst.etabs.some(e => e.id === clone.etabId)) clone.etabId = dst.etabs[0]?.id;
+      dst.enfants.push(clone);
+      save(); closeSheet();
+      sub = {type:"edit", id: dst.id}; render(); window.scrollTo(0,0);
+      toast(`${kidName(clone)} copié(e) dans « ${dst.nom || "la tournée"} » : modifiez ses horaires et lieux ici`);
+      break;
+    }
     case "saveKid": saveKid(); break;
     case "addAlt": { readKidForm(); const adr = document.getElementById("alt_adr").value.trim();
       { const bad = [["matin","altm"],["soir","alts"]].flatMap(([s, ds]) => [...document.querySelectorAll(`[data-${ds}]:checked`)].map(c => Number(c.dataset[ds])).filter(d => !gridDays(editKid, s).includes(d)).map(d => `${JOURS_LONG[d]} ${s}`));
