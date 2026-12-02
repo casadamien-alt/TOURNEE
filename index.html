@@ -962,7 +962,7 @@ function updatePlanInfo(recalc){
   const h = dk ? horaire(t.etab, dk+"T12:00:00") : {};
   document.getElementById("pf_info").textContent = dk ? `${dateLong(dk)} – ${t.etab.nom || "établissement"} : ` + ((h.debut||h.fin) ? `cours ${hTxt(h.debut)||"?"} → ${hTxt(h.fin)||"?"}` : "pas d'horaires de cours ce jour-là") : "";
 }
-function setNext(n){ if (S.next && S.next.event && S.next.date === n.date && S.next.heure === n.heure && (S.next.depart||"") === (n.depart||"")) n.event = S.next.event; S.next = n; save(); render(); agendaSheet(n); }
+function setNext(n){ if (S.next && S.next.event && S.next.date === n.date && S.next.heure === n.heure && (S.next.depart||"") === (n.depart||"")) n.event = S.next.event; S.next = n; save(); render(); agendaChoixSheet(n); }
 function eventData(n){
   const t = tour(n.tourneeId); const st = toMinutes(n.heure); const dur = estDuree(n);
   const kids = t ? eligible(t, n.sens, n.date) : [];
@@ -1023,6 +1023,59 @@ async function agendaStandalone(n){
     <a class="btn go w100" target="_blank" rel="noopener" href="${esc(gcalUrl(n))}">📅 L'ajouter avec Google Agenda</a>
     <p class="small muted">Avec ce lien, ajoutez vous-même la notification « 1 heure avant ».</p>
     <button class="btn w100" data-act="agendaRetry">↻ Réessayer</button>` + close);
+}
+// choix des tournées actives à ajouter à l'agenda, avec date et heure de départ pour chacune
+function agendaChoixSheet(pre){
+  const aujourdhui = dayKey(new Date());
+  const actives = S.tournees.filter(t => !t.pause);
+  if (!actives.length){ toast("Aucune tournée active à ajouter"); return; }
+  const lignes = actives.map(t => {
+    const p = pre && pre.tourneeId === t.id ? pre : null;
+    const sens = p ? p.sens : "matin";
+    const dk = p ? p.date : nextSchoolDay(t, aujourdhui);
+    const heure = p ? p.heure : defaultHeure(t, sens, dk);
+    const depart = p ? (p.depart || "") : minusMin(heure, approachMins(t));
+    return `<div class="card" style="padding:10px 12px;margin:8px 0">
+      <label style="display:flex;gap:8px;align-items:center;font-weight:900"><input type="checkbox" class="ac_on" data-id="${t.id}" ${p ? "checked" : ""}> ${esc(t.nom || "Tournée")}</label>
+      <div class="row" style="margin-top:6px"><div class="grow"><label class="f">Date</label><input class="t" type="date" id="ad_${t.id}" value="${dk}"></div>
+        <div class="grow"><label class="f">Aller ou retour</label><select class="t" id="as_${t.id}"><option value="matin" ${sens==="matin"?"selected":""}>☀️ Matin</option><option value="soir" ${sens==="soir"?"selected":""}>🌙 Soir</option></select></div></div>
+      <div class="row"><div class="grow"><label class="f">Heure (ramassage du matin ou récupération du soir)</label><input class="t" type="time" id="ah_${t.id}" value="${heure}"></div>
+        <div class="grow"><label class="f">🏠 Départ de chez vous (soir)</label><input class="t" type="time" id="adp_${t.id}" value="${depart}"></div></div>
+    </div>`;
+  }).join("");
+  openSheet(`<h2>📅 Tournées à ajouter à mon agenda</h2>
+    <p class="small muted" style="margin-top:0">Cochez les tournées à ajouter, puis vérifiez la date et l'heure de départ de chacune.</p>
+    ${lignes}
+    <p class="small" id="acMsg" style="font-weight:700"></p>
+    <button class="btn go lg w100" data-act="agendaAjouterChoix">📅 Ajouter la sélection à mon agenda</button>
+    <button class="btn w100" style="margin-top:8px" data-act="close">Fermer</button>`);
+}
+async function agendaAjouterChoix(){
+  const msg = document.getElementById("acMsg");
+  const say = (h, ok = true) => { if (msg){ msg.innerHTML = h; msg.style.color = ok ? "var(--go)" : "var(--warn)"; } };
+  const ids = [...document.querySelectorAll(".ac_on:checked")].map(c => c.dataset.id);
+  if (!ids.length){ say("Cochez au moins une tournée.", false); return; }
+  const items = ids.map(id => {
+    const sens = document.getElementById("as_" + id).value;
+    return { tourneeId:id, sens, date: document.getElementById("ad_" + id).value, heure: document.getElementById("ah_" + id).value,
+      depart: sens === "soir" ? document.getElementById("adp_" + id).value : "" };
+  }).filter(n => n.date && n.heure);
+  if (!items.length){ say("Renseignez la date et l'heure.", false); return; }
+  let fait = 0; const liens = [];
+  for (const n of items){
+    const nom = tour(n.tourneeId)?.nom || "Tournée";
+    say(`Ajout ${fait + 1}/${items.length} : ${esc(nom)}…`);
+    if (mcpNs){
+      try { await mcpNs.callTool("Google Calendar", "create_event", eventData(n)); fait++; }
+      catch(e){ say(`Échec pour ${esc(nom)} : ${esc(e?.message || "erreur")}. Les suivantes n'ont pas été ajoutées.`, false); return; }
+    } else if (typeof ENDPOINT !== "undefined"){
+      const r = await agendaViaScript(n); if (r.ok) fait++; else liens.push(n);
+    } else liens.push(n);
+  }
+  let h = `✔ ${fait} tournée(s) ajoutée(s) à votre agenda.`;
+  if (liens.length) h += `<div style="margin-top:8px;font-weight:400">Pour les autres, ouvrez-les dans Google Agenda :</div>` +
+    liens.map(n => `<a class="btn w100" style="margin-top:4px" target="_blank" rel="noopener" href="${esc(gcalUrl(n))}">📅 ${esc(tour(n.tourneeId)?.nom || "")} · ${dateRel(n.date)} ${hTxt(n.heure)}</a>`).join("");
+  say(h, true);
 }
 function agendaSheet(n){
   if (typeof ENDPOINT !== "undefined"){ agendaStandalone(n); return; }
@@ -3333,6 +3386,7 @@ document.addEventListener("click", e => {
     case "calCreate": createCalEvent(); break;
     case "exportContacts": exportContacts(); break;
     case "agendaNext": if (S.next) agendaSheet(S.next); break;
+    case "agendaAjouterChoix": agendaAjouterChoix(); break;
     case "editNext": if (S.next) planForm(S.next); break;
     case "clearNext": S.next = null; save(); render(); break;
     case "abortOk": S.active = null; focusKidStep = null; save(); closeSheet(); render(); break;
