@@ -2693,7 +2693,7 @@ function renderHist(){
     h += `<div class="card"><div class="hist" data-act="histOpen" data-id="${e.id}">
       <span style="font-size:24px">${sensIcon(e.sens)}</span>
       <div class="grow"><div style="font-weight:900">${esc(e.tourneeNom)}</div><div class="small muted">${hm(e.start)} → ${hm(e.end)} · ${e.nb} enfant${e.nb>1?"s":""}${e.remplace ? " · 🔁 "+esc(e.remplace) : ""}</div></div>
-      <span class="dur">${durTxt(e.duree)}</span></div>`;
+      <span class="dur">${durTxt(e.duree)}${e.kmCharge != null ? `<br><span class="small muted" style="font-weight:600">${e.kmCharge} km en charge</span>` : ""}</span></div>`;
     if (open){
       h += `<div class="row" style="margin-top:10px"><span class="small muted" style="font-weight:800">Début</span><input type="time" class="tm" data-act="histStart" data-id="${e.id}" value="${hmInput(e.start)}">
         <span class="small muted" style="font-weight:800">Fin</span><input type="time" class="tm" data-act="histEnd" data-id="${e.id}" value="${hmInput(e.end)}"></div>
