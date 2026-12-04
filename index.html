@@ -1545,6 +1545,7 @@ function orderSheet(){
 function renderEdit(){
   const t = tour(sub.id); if (!t){ sub = null; return renderHome(); }
   let h = `<div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="back">← Retour</button><span class="grow"></span><button class="btn sm go" data-act="saveTour">✅ Valider</button></div>
+  <div class="card"><label style="display:flex;gap:8px;align-items:center;font-weight:900"><input type="checkbox" id="km_on" ${t.kmCharge ? "checked" : ""}> 🛣️ Kilométrage en charge</label><p class="small muted" style="margin:6px 0 0">Si c'est coché, le compteur du véhicule est demandé aux étapes utiles, et le total apparaît dans le relevé.</p></div>
   <div class="card"><h3>Tournée</h3>
     <label class="f">📅 Date (seulement si la tournée n'a lieu qu'une fois)</label>
     <div class="row"><input class="t grow" type="date" data-tf="dateUnique" value="${esc(t.dateUnique || "")}" style="width:auto">${t.dateUnique ? `<button class="btn sm" data-act="clearDateUnique">✖ Tournée habituelle</button>` : ""}</div>
@@ -1593,7 +1594,6 @@ function renderEdit(){
   ${(t.ordrePrec || Array.isArray(t.ordreSoir) || Array.isArray(t.ordreRetour) || t.retourJour) ? `<div class="card"><h3>↩️ Ordres enregistrés</h3>
     <p class="small muted" style="margin:0 0 6px">${t.ordrePrec ? "Un ordre précédent peut être rétabli." : "Pas d'ordre précédent à rétablir."}</p>
     <div class="row">${t.ordrePrec ? `<button class="btn sm" data-act="ordreRestore">↺ Annuler le dernier changement</button>` : ""}<button class="btn sm" data-act="ordreDefaut">Revenir à l'ordre par défaut</button></div></div>` : ""}
-  <div class="card"><label style="display:flex;gap:8px;align-items:center;font-weight:900"><input type="checkbox" id="km_on" ${t.kmCharge ? "checked" : ""}> 🛣️ Kilométrage en charge</label><p class="small muted" style="margin:6px 0 0">Si c'est coché, le compteur du véhicule est demandé aux étapes utiles, et le total apparaît dans le relevé.</p></div>
   ${t.etabs.length > 1 ? (() => { const wd = retourSel === "" ? null : Number(retourSel); const dk = wd === null ? null : dateDuJour(wd); const ordre = wd === null ? etabsRetourGen(t) : etabsRetour(t, dk); const ex = wd !== null && t.retourJour?.[wd];
     return `<div class="card"><h3>🔁 Ordre au retour</h3>
     <label class="f" style="margin-top:0">Pour</label><select class="t" id="ret_jour"><option value="" ${wd === null ? "selected" : ""}>Tous les jours (ordre général)</option>${JOURS_PLAN.map(d => `<option value="${d}" ${wd === d ? "selected" : ""}>Seulement le ${JOURS_LONG[d]}</option>`).join("")}</select>
