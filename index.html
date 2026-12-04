@@ -331,7 +331,7 @@ function normalize(st){
   st.tournees = (st.tournees||[]).map(t => ({ id:t.id||uid(), nom:t.nom||"Tournée", multi: t.multi, pause: !!t.pause, dateUnique: t.dateUnique || "", midiOn: !!t.midiOn, midiDest: t.midiDest || "",
     responsable: Object.assign({nom:"",fonction:"",tel:"",email:""}, t.responsable||{}),
     remplacement: Object.assign({actif:false,nom:"",tel:"",du:"",au:""}, t.remplacement||{}),
-    ordreSoir: Array.isArray(t.ordreSoir) ? t.ordreSoir : null, ordreRetour: Array.isArray(t.ordreRetour) ? t.ordreRetour : undefined, retourJour: (t.retourJour && typeof t.retourJour === "object") ? t.retourJour : undefined, ordrePrec: t.ordrePrec || undefined, etabs: (Array.isArray(t.etabs) && t.etabs.length ? t.etabs : [t.etab]).map(e => { e = migrateEtab(e); e.id = e.id || uid(); return e; }), enfants:(t.enfants||[]).map(k => Object.assign({id:uid(),prenom:"",nom:"",adresse:"",heureMatin:"",comMatin:"",comSoir:"",note:"",matin:true,soir:true,contacts:[],absences:[]}, k)) })).map(linkEtabs);
+    kmCharge: !!t.kmCharge, ordreSoir: Array.isArray(t.ordreSoir) ? t.ordreSoir : null, ordreRetour: Array.isArray(t.ordreRetour) ? t.ordreRetour : undefined, retourJour: (t.retourJour && typeof t.retourJour === "object") ? t.retourJour : undefined, ordrePrec: t.ordrePrec || undefined, etabs: (Array.isArray(t.etabs) && t.etabs.length ? t.etabs : [t.etab]).map(e => { e = migrateEtab(e); e.id = e.id || uid(); return e; }), enfants:(t.enfants||[]).map(k => Object.assign({id:uid(),prenom:"",nom:"",adresse:"",heureMatin:"",comMatin:"",comSoir:"",note:"",matin:true,soir:true,contacts:[],absences:[]}, k)) })).map(linkEtabs);
   return st;
 }
 
@@ -845,12 +845,67 @@ function validateStep(i, fromVoice){
   s.at = s.at ? null : new Date().toISOString();
   save(); render();
   if (s.at && !fromVoice) say(stepSpeech(curIndex()));
+  if (s.at){ const kp = kmPoint(i); if (kp && !(a.km || {})[kp]) setTimeout(() => kmSheet(kp), 400); }
   if (s.at){
     focusKidStep = s.type === "kid" ? i : null;
     toast((s.type === "kid" ? s.kid.prenom : "Établissement") + " validé à " + hm(s.at));
     setTimeout(() => document.getElementById("step-"+i)?.scrollIntoView({behavior:"smooth", block:"start"}), 60);
     if (curIndex() === -1) setTimeout(() => document.getElementById("step-retour")?.scrollIntoView({behavior:"smooth", block:"center"}), 900);
   }
+}
+// kilométrage en charge : étapes où l'on demande le compteur (tournées cochées seulement)
+// aller : prise du 1er enfant + dépose à l'établissement ; retour : prise à l'établissement + dépose du dernier enfant
+function kmPoint(i){
+  const a = S.active, s = a?.steps[i], t = a && tour(a.tourneeId);
+  if (!t?.kmCharge || !s) return null;
+  const first = f => a.steps.findIndex(f);
+  const last = f => { let r = -1; a.steps.forEach((x, j) => { if (f(x)) r = j; }); return r; };
+  if (a.sens === "matin"){
+    if (s.type === "kid" && i === first(x => x.type === "kid")) return "debut";
+    if (s.type === "etab" && !s.pickup && i === last(x => x.type === "etab" && !x.pickup)) return "ecole";
+  }
+  if (a.sens === "soir"){
+    if (s.type === "etab" && s.pickup && i === first(x => x.type === "etab" && x.pickup)) return "ecole";
+    if (s.type === "kid" && i === last(x => x.type === "kid")) return "fin";
+  }
+  return null;
+}
+let kmBuf = "";
+function kmLibelle(key, sens){
+  if (key === "debut") return "Compteur : prise du premier enfant";
+  if (key === "fin") return "Compteur : dépose du dernier enfant";
+  return sens === "matin" ? "Compteur : dépose à l'établissement" : "Compteur : récupération à l'établissement";
+}
+function kmSheet(key){
+  const a = S.active; if (!a) return; kmBuf = "";
+  const prev = key === "ecole" && a.sens === "matin" ? a.km?.debut : key === "fin" ? a.km?.ecole : null;
+  const cle = (d) => `<button class="btn lg" data-act="kmKey" data-k="${d}" style="font-size:26px;font-weight:900">${d}</button>`;
+  openSheet(`<h2>🛣️ ${esc(kmLibelle(key, a.sens))}</h2>
+    ${prev ? `<p class="small muted" style="margin-top:0">Compteur précédent : ${Number(prev).toLocaleString("fr-FR")} km</p>` : ""}
+    <div id="kmDisp" style="font-size:44px;font-weight:900;text-align:right;padding:10px 14px;border:2px solid var(--brand);border-radius:12px;min-height:60px">0</div>
+    <p class="small" id="kmMsg" style="font-weight:700;min-height:18px;color:var(--warn)"></p>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px">
+      ${[1,2,3,4,5,6,7,8,9].map(cle).join("")}
+      <button class="btn lg" data-act="kmKey" data-k="C" style="font-size:20px">C</button>
+      ${cle(0)}
+      <button class="btn lg" data-act="kmKey" data-k="B" style="font-size:22px">⌫</button>
+    </div>
+    <button class="btn go lg w100" style="margin-top:12px" data-act="kmOk" data-key="${key}">✔ Enregistrer</button>
+    <button class="btn w100" style="margin-top:8px" data-act="close">Plus tard</button>`);
+}
+function kmKey(k){
+  if (k === "C") kmBuf = ""; else if (k === "B") kmBuf = kmBuf.slice(0, -1); else if (kmBuf.length < 7) kmBuf += k;
+  const d = document.getElementById("kmDisp"); if (d) d.textContent = kmBuf ? Number(kmBuf).toLocaleString("fr-FR") : "0";
+}
+function kmOk(key){
+  const a = S.active; if (!a) return;
+  const msg = document.getElementById("kmMsg"); const v = parseInt(kmBuf, 10);
+  if (!v){ if (msg) msg.textContent = "Saisissez le compteur du véhicule."; return; }
+  const prevKey = key === "ecole" && a.sens === "matin" ? "debut" : key === "fin" ? "ecole" : null;
+  const prev = prevKey ? a.km?.[prevKey] : null;
+  if (prev && v <= prev){ if (msg) msg.textContent = `Le compteur doit être supérieur à ${Number(prev).toLocaleString("fr-FR")} km.`; return; }
+  a.km = a.km || {}; a.km[key] = v; save(); closeSheet();
+  toast(prev && v - prev > 400 ? `Attention : ${v - prev} km depuis le compteur précédent, vérifiez` : `Compteur enregistré : ${v.toLocaleString("fr-FR")} km`);
 }
 let focusKidStep = null;
 let lastEntry = null;
@@ -868,6 +923,12 @@ function finishRun(){
     dernierArret: a.steps[a.steps.length-1]?.at || null,
     retour: a.steps[a.steps.length-1]?.at ? Math.round(minsBetween(a.steps[a.steps.length-1].at, end)) : null
   };
+  // kilométrage en charge : compteur de fin moins compteur de début de la partie avec enfant(s)
+  const kmA = a.km || {};
+  entry.km = kmA;
+  entry.kmCharge = !tour(a.tourneeId)?.kmCharge ? null
+    : (a.sens === "matin" && kmA.debut != null && kmA.ecole != null) ? kmA.ecole - kmA.debut
+    : (a.sens === "soir" && kmA.ecole != null && kmA.fin != null) ? kmA.fin - kmA.ecole : null;
   lastEntry = entry;
   const mk = monthKey(a.start);
   H[mk] = [entry, ...(H[mk]||[])];
@@ -1532,6 +1593,7 @@ function renderEdit(){
   ${(t.ordrePrec || Array.isArray(t.ordreSoir) || Array.isArray(t.ordreRetour) || t.retourJour) ? `<div class="card"><h3>↩️ Ordres enregistrés</h3>
     <p class="small muted" style="margin:0 0 6px">${t.ordrePrec ? "Un ordre précédent peut être rétabli." : "Pas d'ordre précédent à rétablir."}</p>
     <div class="row">${t.ordrePrec ? `<button class="btn sm" data-act="ordreRestore">↺ Annuler le dernier changement</button>` : ""}<button class="btn sm" data-act="ordreDefaut">Revenir à l'ordre par défaut</button></div></div>` : ""}
+  <div class="card"><label style="display:flex;gap:8px;align-items:center;font-weight:900"><input type="checkbox" id="km_on" ${t.kmCharge ? "checked" : ""}> 🛣️ Kilométrage en charge</label><p class="small muted" style="margin:6px 0 0">Si c'est coché, le compteur du véhicule est demandé aux étapes utiles, et le total apparaît dans le relevé.</p></div>
   ${t.etabs.length > 1 ? (() => { const wd = retourSel === "" ? null : Number(retourSel); const dk = wd === null ? null : dateDuJour(wd); const ordre = wd === null ? etabsRetourGen(t) : etabsRetour(t, dk); const ex = wd !== null && t.retourJour?.[wd];
     return `<div class="card"><h3>🔁 Ordre au retour</h3>
     <label class="f" style="margin-top:0">Pour</label><select class="t" id="ret_jour"><option value="" ${wd === null ? "selected" : ""}>Tous les jours (ordre général)</option>${JOURS_PLAN.map(d => `<option value="${d}" ${wd === d ? "selected" : ""}>Seulement le ${JOURS_LONG[d]}</option>`).join("")}</select>
@@ -1693,7 +1755,7 @@ function repDepRows(){
 }
 function pointPdf(){
   const items = repEntries(); const W = 842, Hh = 595, M = 36, RH = 24, LH = 11;
-  const cols = [["Jour", 110], ["Date", 90], ["Heure de départ", 110], ["Heure de retour", 110], ["Total des heures", 100], ["Motif", W - 2*M - 520]];
+  const cols = [["Jour", 110], ["Date", 90], ["Heure de départ", 110], ["Heure de retour", 110], ["Durée / kilomètres", 100], ["Motif", W - 2*M - 520]];
   const motifW = cols[5][1] - 12;
   const RED = "0.85 0.1 0.1 rg", BLACK = "0 g";
   // légende rouge sous la colonne Motif : explique que les noms en rouge sont les enfants absents
@@ -1717,7 +1779,7 @@ function pointPdf(){
   };
   const rowsData = items.map(e => {
     const d = new Date(e.start); const ml = motifLayout(e);
-    return { cells: [`${JOURS_LONG[d.getDay()]} — ${momentJournee(e.sens)}`, dFr(e.date), hm(e.start), hm(e.end), hmDur(e.duree)], ml, h: Math.max(RH, ml.length * LH + 12) };
+    return { cells: [`${JOURS_LONG[d.getDay()]} — ${momentJournee(e.sens)}`, dFr(e.date), hm(e.start), hm(e.end), hmDur(e.duree)], ml, km: e.kmCharge, h: Math.max(RH, ml.length * LH + 12, e.kmCharge != null ? 2 * LH + 12 : 0) };
   });
   const tot = items.reduce((a, e) => a + (e.duree || 0), 0);
   const minH = 12 * RH;   // lignes vides comme sur le modèle papier
@@ -1754,6 +1816,8 @@ function pointPdf(){
     if (r){
       let x = M;
       r.cells.forEach((t, c) => { T(x + 6, y - 15, t, 9, c === 4); x += cols[c][1]; });
+      // kilométrage en charge, juste sous la durée de la tournée (colonne « Total des heures »)
+      if (r.km != null) T(M + 110 + 90 + 110 + 110 + 6, y - 15 - LH, `Km en charge : ${r.km} km`, 7.5);
       r.ml.forEach((segs, i) => { let xx = M + cols.slice(0, 5).reduce((a, c) => a + c[1], 0) + 6; segs.forEach(sg => { T(xx, y - 14 - i * LH, sg.t, 9, false, sg.c); xx += txtW(sg.t, 9, false); }); });
     }
     L(M, yBot, W - M, yBot);
@@ -1827,6 +1891,8 @@ function repText(){
   L.push("");
   repRows(items).forEach(r => L.push(`${r.date} — ${r.tournee} — ${r.trajet} : départ ${r.depart}, arrivée ${r.arrivee}, durée ${r.duree}, ${r.nb} enfant(s)${r.absents !== "—" ? ", absents : " + r.absents : ""}`));
   L.push("", `TOTAL : ${m.n} tournée(s) — ${durTxt(m.tot)}`);
+  const kmL = items.filter(e => e.kmCharge != null);
+  if (kmL.length){ L.push("", "KILOMÉTRAGE EN CHARGE"); kmL.forEach(e => L.push(`${e.date} — ${e.tourneeNom} — ${sensNom(e.sens)} : ${e.kmCharge} km`)); }
   const fu = repPleins();
   if (fu.length){
     L.push("", "CARBURANT");
@@ -3193,11 +3259,12 @@ document.addEventListener("click", e => {
     case "newTour": openSheet(`<h2>➕ Nouvelle tournée</h2>
       <label class="f">Nom de la tournée</label><input class="t" id="nt_nom" placeholder="ex. Circuit IME Les Tilleuls">
       <label class="f">📅 Date précise (seulement si elle n'a lieu qu'une fois)</label><input class="t" type="date" id="nt_date">
+      <label style="display:flex;gap:8px;align-items:center;font-weight:900;margin-top:10px"><input type="checkbox" id="nt_km"> 🛣️ Kilométrage en charge (demandé à chaque étape)</label>
       <label class="f">Combien d'établissements ?</label>
       <button class="btn lg" style="margin-top:6px;text-align:left;justify-content:flex-start" data-act="newTourOk" data-id="one">🏫 Un seul établissement<span class="small muted" style="display:block;font-weight:600;margin-left:6px">tous les enfants vont au même endroit</span></button>
       <button class="btn lg" style="margin-top:8px;text-align:left;justify-content:flex-start" data-act="newTourOk" data-id="multi">🏫🏫 Plusieurs établissements<span class="small muted" style="display:block;font-weight:600;margin-left:6px">chaque enfant a son établissement</span></button>
       <button class="btn w100" style="margin-top:12px" data-act="close">Annuler</button>`); setTimeout(() => document.getElementById("nt_nom")?.focus(), 50); break;
-    case "newTourOk": { const nm = (document.getElementById("nt_nom")?.value || "").trim(); const dU = document.getElementById("nt_date")?.value || ""; const multi = el.dataset.id === "multi"; closeSheet(); const t = { id:uid(), nom: nm || "Tournée " + (S.tournees.length+1), multi, dateUnique: dU, etabs: (multi ? [1,2] : [1]).map(() => ({id:uid(),nom:"",adresse:"",tel:"",horaires:{}})), responsable:{nom:"",fonction:"",tel:"",email:""}, remplacement:{actif:false,nom:"",tel:"",du:"",au:""}, enfants:[] }; linkEtabs(t); S.tournees.push(t); save(); sub = {type:"edit", id:t.id}; render(); break; }
+    case "newTourOk": { const nm = (document.getElementById("nt_nom")?.value || "").trim(); const dU = document.getElementById("nt_date")?.value || ""; const multi = el.dataset.id === "multi"; const kmCh = !!document.getElementById("nt_km")?.checked; closeSheet(); const t = { id:uid(), nom: nm || "Tournée " + (S.tournees.length+1), multi, kmCharge: kmCh, dateUnique: dU, etabs: (multi ? [1,2] : [1]).map(() => ({id:uid(),nom:"",adresse:"",tel:"",horaires:{}})), responsable:{nom:"",fonction:"",tel:"",email:""}, remplacement:{actif:false,nom:"",tel:"",du:"",au:""}, enfants:[] }; linkEtabs(t); S.tournees.push(t); save(); sub = {type:"edit", id:t.id}; render(); break; }
     case "saveTour": { const t = tour(sub.id);
       if (!el.dataset.final && t.etabs.length > 1 && t.enfants.length){ orderSheet(); break; }
       if (el.dataset.final) closeSheet();
@@ -3387,6 +3454,8 @@ document.addEventListener("click", e => {
     case "exportContacts": exportContacts(); break;
     case "agendaNext": if (S.next) agendaSheet(S.next); break;
     case "agendaAjouterChoix": agendaAjouterChoix(); break;
+    case "kmKey": kmKey(el.dataset.k); break;
+    case "kmOk": kmOk(el.dataset.key); break;
     case "editNext": if (S.next) planForm(S.next); break;
     case "clearNext": S.next = null; save(); render(); break;
     case "abortOk": S.active = null; focusKidStep = null; save(); closeSheet(); render(); break;
@@ -3451,6 +3520,7 @@ document.addEventListener("change", e => {
     en[key] = d.toISOString(); en.duree = Math.max(0, Math.round(minsBetween(en.start, en.end)));
     saveHist(mk); render(); toast("Horaire corrigé"); return;
   }
+  if (t.id === "km_on"){ const tt = tour(sub.id); tt.kmCharge = t.checked; save(); return; }
   if (t.id === "ret_jour"){ retourSel = t.value; render(); return; }
   if (t.id === "k_heure"){ const a = document.getElementById("alt_heure"); if (a && (!a.value || a.value === a.dataset.gen)) a.value = t.value; if (a) a.dataset.gen = t.value; return; }
   if (t.id === "depCam" || t.id === "depGal"){ const f = t.files && t.files[0]; t.value = ""; depPhoto(f); return; }
