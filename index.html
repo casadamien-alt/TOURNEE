@@ -574,12 +574,12 @@ function arriveSheet(){
   }
   if (ci >= 0 && a.steps[ci].type === "kid"){
     const k = a.steps[ci].kid; const cs = (k.contacts||[]).filter(c => c.tel);
-    const keys = a.sens === "matin" ? ["devant","avantMatin","valideMatin"] : ["devant","avantSoir","valideSoir"];
+    const keys = a.sens === "matin" ? ["devant","avantMatin","valideMatin","dansCinq"] : ["devant","avantSoir","valideSoir","dansCinq"];
     if (!keys.includes(arrMsgKey)) arrMsgKey = "devant";
     const now = new Date(); const nowHM = p2(now.getHours()) + ":" + p2(now.getMinutes());
     const heure = arrMsgKey.startsWith("valide") ? nowHM : (k.heureMatin || nowHM);
     const msg = fill(S.tpl[arrMsgKey], k, heure);
-    const short = { devant:"🚐 Je suis devant", avantMatin:"⏰ J'arrive", avantSoir:"⏰ J'arrive", valideMatin:"✅ Bien monté(e)", valideSoir:"✅ Bien déposé(e)" };
+    const short = { devant:"🚐 Je suis devant", avantMatin:"⏰ J'arrive", avantSoir:"⏰ J'arrive", valideMatin:"✅ Bien monté(e)", valideSoir:"✅ Bien déposé(e)", dansCinq:"⏰ 5 minutes" };
     h += `<div class="card" style="margin-top:14px;text-align:left"><b>👨‍👩‍👧 Prévenir la famille de ${esc(k.prenom)}</b>
       <div class="row" style="margin-top:8px">${keys.map(x => `<button class="btn sm ${x===arrMsgKey?"primary":""}" data-act="arrMsg" data-id="${x}">${short[x]}</button>`).join("")}</div>
       ${cs.length ? `<div class="msgbox small" style="margin-top:8px">${esc(msg)}</div>` + cs.map(c => `<div class="contact"><div class="small" style="font-weight:800">${esc(contactLabel(c))} · ${esc(c.tel)}</div>
@@ -1506,7 +1506,7 @@ function contactBlock(k, done, heure, i){
 function msgsSheet(i){
   const a = S.active; const s = a.steps[i]; const k = s.kid;
   const heure = s.at ? hmInput(s.at) : (k.heureMatin || "");
-  const keys = a.sens === "matin" ? ["avantMatin","devant","valideMatin"] : ["avantSoir","devant","valideSoir"];
+  const keys = a.sens === "matin" ? ["avantMatin","devant","valideMatin","dansCinq"] : ["avantSoir","devant","valideSoir","dansCinq"];
   const cs = (k.contacts||[]).filter(c => c.tel);
   let h = `<h2>💬 Famille de ${esc(k.prenom)}</h2><p class="small muted" style="margin-top:0">Le SMS s'ouvre dans votre application Messages, prêt à envoyer. Si rien ne s'ouvre, utilisez « Copier ».</p>`;
   keys.forEach(key => {
