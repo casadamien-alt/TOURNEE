@@ -323,6 +323,8 @@ function normalize(st){
   const b = blankState();
   st = Object.assign(b, st);
   st.tpl = Object.assign({...DEFAULT_TPL}, st.tpl||{});
+  // ancien modèle « J'arrive dans 5 minutes » enregistré : le délai doit pouvoir varier (token {delai})
+  if (!/\{delai\}/.test(st.tpl.dansCinq||"")) st.tpl.dansCinq = /\b5 minutes\b/.test(st.tpl.dansCinq||"") ? st.tpl.dansCinq.replace(/\b5 minutes\b/, "{delai} minutes") : DEFAULT_TPL.dansCinq;
   st.modeAuto = false;
   if (!hadSoc && st.employeur){   // reprise de l'ancienne rubrique « Employeur »
     const E = st.employeur || {};
