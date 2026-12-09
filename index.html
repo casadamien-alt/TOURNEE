@@ -153,7 +153,8 @@ const DEFAULT_TPL = {
   avantSoir: "Bonjour, c'est {chauffeur}. J'arrive avec {enfant} dans une dizaine de minutes.",
   valideSoir: "Bonjour, {enfant} a bien été déposé(e) à {heure}. Bonne soirée ! {chauffeur}",
   devant: "Bonjour, je suis devant chez vous pour {enfant}. {chauffeur}",
-  dansCinq: "Bonjour, j'arrive dans 5 minutes pour {enfant}, veuillez bien vous tenir prêt. Cordialement, votre chauffeur."
+  dansCinq: "Bonjour, j'arrive dans {delai} minutes pour {enfant}, veuillez bien vous tenir prêt. Cordialement, votre chauffeur.",
+  heurePrevue: "Bonjour, j'arrive à {heure} pour {enfant}, veuillez bien vous tenir prêt. Cordialement, votre chauffeur."
 };
 const TPL_LABELS = {
   avantMatin: "Aller – avant le ramassage",
@@ -161,7 +162,8 @@ const TPL_LABELS = {
   avantSoir: "Retour – j'arrive bientôt",
   valideSoir: "Retour – enfant déposé (étape validée)",
   devant: "« Je suis devant chez vous »",
-  dansCinq: "« J'arrive dans 5 minutes »"
+  dansCinq: "« J'arrive dans 5 minutes »",
+  heurePrevue: "« J'arrive à [heure] »"
 };
 function blankState(){ return { v:2, chauffeur:"", tpl:{...DEFAULT_TPL}, tournees:[], active:null, next:null, domicile:"", pleins:[], vehicules:[], societes:[], depenses:[], depTypes:["Péage","Parking","Lavage"] }; }
 
@@ -287,9 +289,10 @@ function mapsLinks(addrs){
   }
   return out;
 }
-function fill(tpl, kid, heure){
+function fill(tpl, kid, heure, delai){
   return String(tpl||"").replaceAll("{chauffeur}", S.chauffeur || "votre chauffeur")
-    .replaceAll("{enfant}", kid?.prenom || "").replaceAll("{heure}", (heure||"").replace(":","h"));
+    .replaceAll("{enfant}", kid?.prenom || "").replaceAll("{heure}", (heure||"").replace(":","h"))
+    .replaceAll("{delai}", String(delai || 5));
 }
 
 /* ---------- normalisation / migration ---------- */
@@ -547,6 +550,35 @@ function etabAccueilHtml(e){
   return rows.length ? `<div class="com" style="font-size:16px;margin-top:10px;text-align:left">${rows.join("")}</div>` : "";
 }
 
+let dcMode = "duree";   // « duree » = dans X minutes ; « heure » = à une heure précise
+let dcDelai = 5;        // délai en minutes (par défaut 5)
+let dcHeure = "";       // heure prévue « HH:MM » (par défaut : dans 5 minutes, arrondie à 5 minutes)
+function dcHeureDefaut(){
+  const d = new Date(Date.now() + 5 * 60000);
+  let h = d.getHours(), m = Math.ceil(d.getMinutes() / 5) * 5;
+  if (m === 60){ h = (h + 1) % 24; m = 0; }
+  return p2(h) + ":" + p2(m);
+}
+// message « J'arrive… » affiché sur la carte du prochain enfant à récupérer
+function dansCinqBlock(i, k){
+  const a = S.active; if (!a) return "";
+  const nk = a.steps.findIndex(x => x.type === "kid" && !x.at);
+  if (nk !== i) return "";
+  const cs = (k.contacts||[]).filter(c => c.tel);
+  if (!cs.length) return "";
+  if (!dcHeure) dcHeure = dcHeureDefaut();
+  const msg = dcMode === "heure" ? fill(S.tpl.heurePrevue, k, dcHeure) : fill(S.tpl.dansCinq, k, "", dcDelai);
+  const bouton = (m, txt) => `<button class="btn sm ${dcMode===m?"primary":""}" data-act="dcMode" data-m="${m}">${txt}</button>`;
+  const choix = dcMode === "heure"
+    ? `<input class="t" type="time" step="300" id="dc_heure" value="${dcHeure}" style="width:auto">`
+    : `<select class="t" id="dc_delai" style="width:auto">${[5,10,15,20].map(x => `<option value="${x}" ${x===dcDelai?"selected":""}>dans ${x} minutes</option>`).join("")}</select>`;
+  return `<div class="card" style="margin-top:10px;text-align:left">
+    <b>⏰ Prévenir ${esc(k.prenom)} que vous arrivez</b>
+    <div class="row" style="margin-top:6px;align-items:center">${bouton("duree","Durée")}${bouton("heure","Heure précise")}${choix}</div>
+    <div class="msgbox" style="margin:6px 0">${esc(msg)}</div>
+    <div class="row">${cs.map(c => `<a class="btn sm sms" data-href="${esc(smsHref(c.tel, msg))}">💬 ${esc(contactLabel(c))}</a>`).join("")}</div>
+  </div>`;
+}
 let arrMsgKey = "devant";
 function arriveSheet(){
   const a = S.active; if (!a) return;
@@ -1468,6 +1500,7 @@ function renderRun(){
           ${nav(k) ? `<a class="${i===ci && !S.modeAuto?"btn go":"btn sm"}" target="_blank" rel="noopener" href="${esc(mapsDirUrl("", nav(k), []))}">🧭 ${i===ci && !S.modeAuto?"Naviguer vers cette étape":"Y aller"}</a>` : ""}
           ${(k.contacts||[]).some(c=>c.tel) ? `<button class="btn sm sms" data-act="msgs" data-i="${i}">💬 Prévenir la famille</button>` : ""}
           <button class="btn sm danger" data-act="absentStep" data-i="${i}">⏭ Absent / passer</button></div>
+        ${dansCinqBlock(i, k)}
         ${validateBtn(i, (night ? "Enfant déposé" : "Enfant pris en charge") + " — valider l'étape")}`;
     }
     h += `</div>`;
@@ -3457,6 +3490,7 @@ document.addEventListener("click", e => {
     case "agendaNext": if (S.next) agendaSheet(S.next); break;
     case "agendaAjouterChoix": agendaAjouterChoix(); break;
     case "kmKey": kmKey(el.dataset.k); break;
+    case "dcMode": dcMode = el.dataset.m; render(); break;
     case "kmOk": kmOk(el.dataset.key); break;
     case "editNext": if (S.next) planForm(S.next); break;
     case "clearNext": S.next = null; save(); render(); break;
@@ -3523,6 +3557,8 @@ document.addEventListener("change", e => {
     saveHist(mk); render(); toast("Horaire corrigé"); return;
   }
   if (t.id === "km_on"){ const tt = tour(sub.id); tt.kmCharge = t.checked; save(); return; }
+  if (t.id === "dc_delai"){ dcDelai = parseInt(t.value, 10) || 5; render(); return; }
+  if (t.id === "dc_heure"){ dcHeure = t.value || dcHeureDefaut(); render(); return; }
   if (t.id === "ret_jour"){ retourSel = t.value; render(); return; }
   if (t.id === "k_heure"){ const a = document.getElementById("alt_heure"); if (a && (!a.value || a.value === a.dataset.gen)) a.value = t.value; if (a) a.dataset.gen = t.value; return; }
   if (t.id === "depCam" || t.id === "depGal"){ const f = t.files && t.files[0]; t.value = ""; depPhoto(f); return; }
