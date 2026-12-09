@@ -152,14 +152,16 @@ const DEFAULT_TPL = {
   valideMatin: "Bonjour, {enfant} est bien monté(e) dans le véhicule à {heure}. Bonne journée ! {chauffeur}",
   avantSoir: "Bonjour, c'est {chauffeur}. J'arrive avec {enfant} dans une dizaine de minutes.",
   valideSoir: "Bonjour, {enfant} a bien été déposé(e) à {heure}. Bonne soirée ! {chauffeur}",
-  devant: "Bonjour, je suis devant chez vous pour {enfant}. {chauffeur}"
+  devant: "Bonjour, je suis devant chez vous pour {enfant}. {chauffeur}",
+  dansCinq: "Bonjour, j'arrive dans 5 minutes pour {enfant}, veuillez bien vous tenir prêt. Cordialement, votre chauffeur."
 };
 const TPL_LABELS = {
   avantMatin: "Aller – avant le ramassage",
   valideMatin: "Aller – enfant pris en charge (étape validée)",
   avantSoir: "Retour – j'arrive bientôt",
   valideSoir: "Retour – enfant déposé (étape validée)",
-  devant: "« Je suis devant chez vous »"
+  devant: "« Je suis devant chez vous »",
+  dansCinq: "« J'arrive dans 5 minutes »"
 };
 function blankState(){ return { v:2, chauffeur:"", tpl:{...DEFAULT_TPL}, tournees:[], active:null, next:null, domicile:"", pleins:[], vehicules:[], societes:[], depenses:[], depTypes:["Péage","Parking","Lavage"] }; }
 
@@ -2645,7 +2647,7 @@ function renderFamillesListe(){
 function famMsgsSheet(id){
   const k = S.tournees.flatMap(t => t.enfants).find(x => x.id === id); if (!k) return;
   const cs = (k.contacts||[]).filter(c => c.tel);
-  const keys = ["avantMatin","avantSoir","devant"];
+  const keys = ["avantMatin","avantSoir","devant","dansCinq"];
   let h = `<h2>📝 Messages pour la famille de ${esc(k.prenom)}</h2>`;
   keys.forEach(key => {
     const msg = fill(S.tpl[key], k, effKid(k, dayKey(new Date()), "matin").heureMatin || "");
