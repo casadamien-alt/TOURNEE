@@ -1691,7 +1691,7 @@ function renderEdit(){
    Relevé des tournées (PDF / image) pour l'employeur
    ========================================================= */
 let rep = null;
-function allEntries(){ return Object.values(H).flat().filter(Boolean).sort((a,b) => a.start < b.start ? -1 : 1); }
+function allEntries(){ relierSorties(); return Object.values(H).flat().filter(Boolean).sort((a,b) => a.start < b.start ? -1 : 1); }
 function mondayOf(dk){ const d = new Date(dk+"T12:00:00"); d.setDate(d.getDate() - ((d.getDay()+6)%7)); return dayKey(d); }
 // une date (AAAA-MM-JJ) fait-elle partie de la sélection du relevé ?
 function repInSel(d){
@@ -2721,6 +2721,36 @@ function manualSheet(){
     <button class="btn go w100" style="margin-top:12px" data-act="manualSave">Enregistrer dans l'historique</button>
     <button class="btn w100" style="margin-top:8px" data-act="close">Annuler</button>`);
 }
+function findEntry(id){ return allEntries().find(x => x.id === id); }
+function setSortieIds(list, sid){ list.forEach((x, i) => { x.sortie = sid; x.sortieN = i + 1; saveHist(monthKey(x.start)); }); }
+function linkSheet(id){
+  const A = findEntry(id); if (!A) return;
+  const jour = allEntries().filter(x => dayKey(x.start) === dayKey(A.start));
+  const k = jour.findIndex(x => x.id === A.id);
+  const cands = [jour[k-1], jour[k+1]].filter(x => x && !(A.sortie && x.sortie === A.sortie));
+  if (!cands.length){ toast("Aucune autre tournée ce jour-là à relier"); return; }
+  openSheet(`<h2>Relier à une autre tournée</h2><p class="muted small">Tournée précédente ou suivante ce jour-là :</p>` + cands.map(x => `<button class="btn w100" style="margin-top:8px" data-act="linkTo" data-id="${A.id}" data-other="${x.id}">${esc(x.tourneeNom)} · ${hm(x.start)} → ${hm(x.end)}</button>`).join("") + `<button class="btn w100" style="margin-top:8px" data-act="close">Annuler</button>`);
+}
+function linkTo(idA, idB){
+  const A = findEntry(idA), B = findEntry(idB); if (!A || !B) return;
+  const gA = A.sortie ? sortieGroupe(A.sortie) : [A];
+  const gB = B.sortie ? sortieGroupe(B.sortie) : [B];
+  const sid = A.sortie || B.sortie || A.id;
+  const all = [...new Map([...gA, ...gB].map(x => [x.id, x])).values()];
+  all.forEach(x => { x.unlinked = false; });
+  all.sort((x, y) => x.start < y.start ? -1 : 1);
+  setSortieIds(all, sid);
+  closeSheet(); toast("Tournées reliées ✓"); render();
+}
+function unlinkEntry(id){
+  const A = findEntry(id); if (!A || !A.sortie) return;
+  const sid = A.sortie;
+  const rest = sortieGroupe(sid).filter(x => x.id !== A.id);
+  A.sortie = null; A.sortieN = null; A.unlinked = true; saveHist(monthKey(A.start));
+  if (rest.length > 1) setSortieIds(rest, sid);
+  else rest.forEach(x => { x.sortie = null; x.sortieN = null; x.unlinked = true; saveHist(monthKey(x.start)); });
+  toast("Tournée dissociée"); render();
+}
 function sortieGroupe(sid){
   return allEntries().filter(x => x.sortie === sid).sort((a, b) => a.sortieN - b.sortieN);
 }
@@ -2748,7 +2778,7 @@ function relierSorties(){
   const all = Object.values(H).flat().filter(Boolean).sort((a, b) => new Date(a.start) - new Date(b.start));
   for (let k = 1; k < all.length; k++){
     const prev = all[k-1], cur = all[k];
-    if (!prev.end || !cur.start || cur.sortie) continue;
+    if (!prev.end || !cur.start || cur.sortie || cur.unlinked || prev.unlinked) continue;
     const d = new Date(cur.start) - new Date(prev.end);
     if (d < 0 || d >= 5 * 60000 || dayKey(prev.end) !== dayKey(cur.start)) continue;
     if (!prev.sortie){ prev.sortie = prev.id; prev.sortieN = 1; }
@@ -2780,7 +2810,7 @@ function renderHist(){
     const open = openHist === e.id;
     h += `<div class="card"><div class="hist" data-act="histOpen" data-id="${e.id}">
       <span style="font-size:24px">${sensIcon(e.sens)}</span>
-      <div class="grow"><div style="font-weight:900">${esc(e.tourneeNom)}</div>${sortieInfo(e) ? `<div class="small" style="font-weight:800;color:var(--go)">${sortieInfo(e)}</div>` : ""}<div class="small muted">${hm(e.start)} → ${hm(e.end)} · ${e.nb} enfant${e.nb>1?"s":""}${e.remplace ? " · 🔁 "+esc(e.remplace) : ""}</div></div>
+      <div class="grow"><div style="font-weight:900">${esc(e.tourneeNom)}</div>${sortieInfo(e) ? `<div class="small" style="font-weight:800;color:var(--go)">${sortieInfo(e)}</div>` : ""}<div><button class="btn sm" style="margin:4px 0" data-act="${e.sortie ? "unlink" : "link"}" data-id="${e.id}">${e.sortie ? "✂️ Dissocier" : "🔗 Relier à une autre tournée"}</button></div><div class="small muted">${hm(e.start)} → ${hm(e.end)} · ${e.nb} enfant${e.nb>1?"s":""}${e.remplace ? " · 🔁 "+esc(e.remplace) : ""}</div></div>
       <span class="dur">${durTxt(e.duree)}${e.kmCharge != null ? `<br><span class="small muted" style="font-weight:600">${e.kmCharge} km en charge</span>` : ""}</span></div>`;
     if (open){
       h += `<div class="row" style="margin-top:10px"><span class="small muted" style="font-weight:800">Début</span><input type="time" class="tm" data-act="histStart" data-id="${e.id}" value="${hmInput(e.start)}">
@@ -3554,6 +3584,9 @@ document.addEventListener("click", e => {
     case "abortOk": S.active = null; focusKidStep = null; save(); closeSheet(); render(); break;
     case "copy": copyText(el.dataset.text); break;
     case "mic": toggleMic(); break;
+    case "link": linkSheet(id); break;
+    case "linkTo": linkTo(id, el.dataset.other); break;
+    case "unlink": unlinkEntry(id); break;
     case "histOpen": openHist = openHist === id ? null : id; render(); break;
     case "manualNew": manualSheet(); break;
     case "manualSave": {
