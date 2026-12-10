@@ -948,6 +948,19 @@ function kmOk(key){
 }
 let focusKidStep = null;
 let lastEntry = null;
+function showDureeBar(entry){
+  document.getElementById("dureeBar")?.remove();
+  const bar = document.createElement("div");
+  bar.id = "dureeBar";
+  bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:18px;z-index:500;background:var(--go);color:#fff;border-radius:14px;padding:14px 16px;font-weight:900;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer";
+  bar.textContent = `🏁 Tournée terminée · durée ${durTxt(entry.duree)}`;
+  const close = () => { bar.remove(); document.removeEventListener("click", outside, true); };
+  const outside = e => { if (e.target !== bar) close(); };
+  bar.onclick = close;
+  document.body.appendChild(bar);
+  setTimeout(close, 8000);
+  setTimeout(() => document.addEventListener("click", outside, true), 300);
+}
 function finishRun(chain){
   const a = S.active; if (!a) return;
   const end = new Date().toISOString();
@@ -977,11 +990,7 @@ function finishRun(chain){
   S.active = null; save(); saveHist(mk);
   focusKidStep = null; runReorder = false; handsFree = false; hfPaused = false; stopVoice(); releaseAwake();
   if (chain){ toast("Tournée enregistrée — choisissez la tournée suivante"); render(); return; }
-  openSheet(`<div style="text-align:center"><div style="font-size:52px">🏁</div><h2>Tournée terminée</h2>
-    <p class="muted">${esc(entry.tourneeNom)} · ${sensIcon(entry.sens)} ${sensNom(entry.sens)}</p>
-    <div class="timer"><div><span class="small muted">Début</span><b>${hm(entry.start)}</b></div><div><span class="small muted">Fin</span><b>${hm(entry.end)}</b></div><div><span class="small muted">Durée</span><b>${durTxt(entry.duree)}</b></div></div>
-    <p class="small muted">Enregistrée dans l'onglet Historique.</p></div>
-    ${proposalHtml(entry)}`);
+  showDureeBar(entry);
   render();
 }
 
@@ -1052,7 +1061,7 @@ function planForm(def){
     <label class="f" id="pf_hl">${def.sens === "soir" ? "Heure de récupération des enfants à l'établissement" : "Heure de départ (premier ramassage)"}</label><input class="t" type="time" id="pf_h" value="${def.heure || defaultHeure(tour(tid), def.sens, def.date)}">
     <div id="pf_depbox" style="${def.sens === "soir" ? "" : "display:none"}"><label class="f">🏠 Début de la tournée (départ de chez vous)</label><input class="t" type="time" id="pf_dep" value="${def.depart || minusMin(def.heure || defaultHeure(tour(tid), "soir", def.date), approachMins(tour(tid)))}"></div>
     <p class="small muted" id="pf_info"></p>
-    <button class="btn go lg" data-act="planSave" style="margin-top:8px">Enregistrer et ajouter à mon agenda</button>
+    <button class="btn go lg" data-act="planSave" style="margin-top:8px">Enregistrer la prochaine tournée</button>
     <button class="btn w100" style="margin-top:8px" data-act="close">Annuler</button>`);
   updatePlanInfo();
 }
@@ -1066,7 +1075,7 @@ function updatePlanInfo(recalc){
   const h = dk ? horaire(t.etab, dk+"T12:00:00") : {};
   document.getElementById("pf_info").textContent = dk ? `${dateLong(dk)} – ${t.etab.nom || "établissement"} : ` + ((h.debut||h.fin) ? `cours ${hTxt(h.debut)||"?"} → ${hTxt(h.fin)||"?"}` : "pas d'horaires de cours ce jour-là") : "";
 }
-function setNext(n){ if (S.next && S.next.event && S.next.date === n.date && S.next.heure === n.heure && (S.next.depart||"") === (n.depart||"")) n.event = S.next.event; S.next = n; save(); render(); agendaChoixSheet(n); }
+function setNext(n){ if (S.next && S.next.event && S.next.date === n.date && S.next.heure === n.heure && (S.next.depart||"") === (n.depart||"")) n.event = S.next.event; S.next = n; save(); closeSheet(); render(); toast("Prochaine tournée enregistrée ✓"); }
 function eventData(n){
   const t = tour(n.tourneeId); const st = toMinutes(n.heure); const dur = estDuree(n);
   const kids = t ? eligible(t, n.sens, n.date) : [];
@@ -1340,7 +1349,7 @@ function renderHome(){
       <span style="font-size:28px">📅</span><div class="grow"><div class="small muted" style="font-weight:800">Prochaine tournée</div>
       <div style="font-weight:900;font-size:17px">${(d => d[0].toUpperCase()+d.slice(1))(dateRel(n.date))} ${n.sens === "matin" ? "☀️ matin" : "🌙 soir"} · ${n.sens === "soir" ? (n.depart ? "départ " + hTxt(n.depart) + " · " : "") + "récupération " : ""}${hTxt(n.heure)}</div>
       <div class="small muted">${esc(nt?.nom || "")}</div></div></div>
-      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="agendaNext">📅 Agenda</button><button class="btn sm" data-act="editNext">✏️ Modifier</button><button class="btn sm danger" data-act="clearNext">✖ Effacer</button></div></div>`; }
+      <div class="row" style="margin-top:10px"><button class="btn sm" data-act="editNext">✏️ Modifier</button><button class="btn sm danger" data-act="clearNext">✖ Effacer</button></div></div>`; }
   h += `<p class="muted small" style="margin:0 0 10px;font-weight:700">${JOURS[today.getDay()]} ${today.getDate()} ${MOIS[today.getMonth()]} — choisissez la tournée à lancer</p>`;
   S.tournees.filter(t => !t.pause).forEach(t => {
     const nm = t.enfants.filter(k => k.matin !== false).length, ns = t.enfants.filter(k => k.soir !== false).length;
@@ -1366,7 +1375,7 @@ function renderHome(){
   if (paused.length) h += `<details class="card" style="padding:10px 14px" ${pausedOpen ? "open" : ""} id="pausedBox"><summary style="font-weight:900;cursor:pointer">⏸ Tournées en pause (${paused.length})</summary>
     ${paused.map(t => `<div class="row" style="border-top:1px solid var(--line);padding:8px 0;margin-top:6px"><div class="grow"><b>${esc(t.nom)}</b><div class="small muted">${t.enfants.length} enfant${t.enfants.length>1?"s":""} · ${esc((t.etabs||[]).map(e => e.nom).filter(Boolean).join(", "))}</div></div>
       <button class="btn sm" data-act="editTour" data-id="${t.id}">✏️</button><button class="btn sm go" data-act="unpause" data-id="${t.id}">▶ Reprendre</button></div>`).join("")}</details>`;
-  h += `<button class="btn w100" data-act="planOpen" style="margin-top:4px">📅 Planifier ma prochaine tournée</button>`;
+
   h += `<button class="btn w100" data-act="newTour" style="margin-top:8px">➕ Nouvelle tournée</button>`;
   return h;
 }
@@ -3491,7 +3500,7 @@ document.addEventListener("click", e => {
         ${sens === "soir" ? `<label class="f">🏠 Début de la tournée (départ de chez vous)</label><input class="t" type="time" id="cf_d" data-appro="${approachMins(tour(tid))}" value="${minusMin(defaultHeure(tour(tid), sens, dk), approachMins(tour(tid)))}" style="font-size:26px;font-weight:900;text-align:center">
           <p class="small muted" style="margin:4px 0 0">Calculé avec ${approachMins(tour(tid))} min de trajet (d'après vos derniers soirs, ou 30 min par défaut).</p>` : ""}
         <p class="small muted" style="margin:4px 0 0">${sens === "soir" ? "Récupération proposée d'après la fin des cours de ce jour. Modifiez les heures si besoin. L'alerte de votre agenda sonnera 1 heure avant le début de la tournée." : "Heure proposée d'après le premier ramassage : modifiez-la si besoin. L'alerte de votre agenda sonnera 1 heure avant."}</p>
-        <button class="btn go lg" style="margin-top:14px" data-act="planConfirm" data-id="${tid}" data-sens="${sens}" data-date="${dk}">✅ Enregistrer et ajouter à mon agenda<span class="small" style="display:block;font-weight:700;opacity:.9">alerte 1 heure avant</span></button>
+        <button class="btn go lg" style="margin-top:14px" data-act="planConfirm" data-id="${tid}" data-sens="${sens}" data-date="${dk}">✅ Enregistrer la prochaine tournée<span class="small" style="display:block;font-weight:700;opacity:.9">alerte 1 heure avant</span></button>
         <button class="btn w100" style="margin-top:8px" data-act="close">Annuler</button>`); break; }
     case "planConfirm": { const hh = document.getElementById("cf_h").value; if (!hh){ toast("Indiquez l'heure"); break; }
       const dep = document.getElementById("cf_d")?.value || "";
