@@ -588,7 +588,8 @@ function arriveSheet(){
   let h;
   if (ci < 0){
     h = `<div class="arrive"><div class="big">🏠</div><h2>Rentré à la maison ?</h2>
-      <button class="btn primary arrive-ok" data-act="finishArr">🏁 Oui, finir la tournée</button>`;
+      <button class="btn primary arrive-ok" data-act="finishArr">🏁 Oui, finir la tournée</button>
+      <button class="btn arrive-ok" style="margin-top:8px" data-act="finishChainArr">➡️ Enchaîner sur une autre tournée</button>`;
   } else {
     const s = a.steps[ci]; const isKid = s.type === "kid";
     const nom = isKid ? s.kid.prenom : (SE(s, a).nom || "l'établissement");
@@ -703,6 +704,7 @@ function releaseAwake(){ try { wakeLock?.release(); } catch(e){} wakeLock = null
     const raw = localStorage.getItem(LS_KEY) || localStorage.getItem("tournee-scolaire-v1");
     if (raw) S = normalize(JSON.parse(raw));
     const h = localStorage.getItem(LS_HIST); if (h) H = JSON.parse(h) || {};
+    relierSorties();
   } catch(e){}
 })();
 
@@ -740,7 +742,8 @@ function startRun(){
   const etabSteps = t.etabs.map(e => ({ type:"etab", etab: JSON.parse(JSON.stringify(e)), kids: kids.filter(k => kidEtab(t, k).id === e.id).map(k => k.id), at:null })).filter(x => x.kids.length);
   if (sens === "matin") steps.push(...etabSteps);
   else { const ord = (sub.retourEtabs || etabsRetour(t).map(e => e.id)); steps.unshift(...etabSteps.slice().sort((a, b) => ord.indexOf(a.etab.id) - ord.indexOf(b.etab.id))); }
-  S.active = {
+  const chainPrev = S.chain; S.chain = null;
+  S.active = { sortie: chainPrev ? chainPrev.id : null, sortieN: chainPrev ? chainPrev.n + 1 : null,
     id: uid(), tourneeId:t.id, tourneeNom:t.nom, etab:{...t.etab}, sens,
     responsable: {...(t.responsable||{})}, remplace: remplActif(t) ? t.remplacement.nom : "",
     start: new Date().toISOString(), steps,
@@ -945,7 +948,7 @@ function kmOk(key){
 }
 let focusKidStep = null;
 let lastEntry = null;
-function finishRun(){
+function finishRun(chain){
   const a = S.active; if (!a) return;
   const end = new Date().toISOString();
   const entry = {
@@ -965,11 +968,15 @@ function finishRun(){
   entry.kmCharge = !tour(a.tourneeId)?.kmCharge ? null
     : (a.sens === "matin" && kmA.debut != null && kmA.ecole != null) ? kmA.ecole - kmA.debut
     : (a.sens === "soir" && kmA.ecole != null && kmA.fin != null) ? kmA.fin - kmA.ecole : null;
+  const sid = a.sortie || (chain ? a.id : null);
+  entry.sortie = sid; entry.sortieN = sid ? (a.sortie ? a.sortieN : 1) : null;
+  if (chain) S.chain = { id: sid, n: entry.sortieN };
   lastEntry = entry;
   const mk = monthKey(a.start);
   H[mk] = [entry, ...(H[mk]||[])];
   S.active = null; save(); saveHist(mk);
   focusKidStep = null; runReorder = false; handsFree = false; hfPaused = false; stopVoice(); releaseAwake();
+  if (chain){ toast("Tournée enregistrée — choisissez la tournée suivante"); render(); return; }
   openSheet(`<div style="text-align:center"><div style="font-size:52px">🏁</div><h2>Tournée terminée</h2>
     <p class="muted">${esc(entry.tourneeNom)} · ${sensIcon(entry.sens)} ${sensNom(entry.sens)}</p>
     <div class="timer"><div><span class="small muted">Début</span><b>${hm(entry.start)}</b></div><div><span class="small muted">Fin</span><b>${hm(entry.end)}</b></div><div><span class="small muted">Durée</span><b>${durTxt(entry.duree)}</b></div></div>
@@ -1315,6 +1322,7 @@ function helpSheet(){
 let pausedOpen = false;
 function renderHome(){
   let h = "";
+  if (S.chain) h += `<div class="card" style="border-color:var(--go)"><b>➡️ Tournée enchaînée : choisissez la suivante ci-dessous</b><br><button class="btn" style="margin-top:8px" data-act="cancelChain">Annuler l'enchaînement</button></div>`;
   if (!S.tournees.length){
     return `<div class="card empty"><div class="big">🚐</div><h3>Créez votre première tournée</h3>
       <p class="muted">Une tournée regroupe un établissement (école, IME…) et les enfants à ramasser, dans l'ordre du matin.</p>
@@ -1514,7 +1522,8 @@ function renderRun(){
       <div class="small muted" style="margin-top:8px;font-weight:700">Dernière étape validée à ${hm(last)} · retour en cours, compté dans la durée.</div>
       ${S.domicile ? `<a class="btn go w100" style="margin-top:10px" target="_blank" rel="noopener" href="${esc(mapsDirUrl("", S.domicile, []))}">🧭 Naviguer vers la maison</a>`
         : `<label class="f">🏠 Votre adresse de domicile (enregistrée pour toutes les tournées)</label>${addrField('data-set="domicile"', "", "Votre adresse, code postal, ville")}`}
-      <button class="btn primary lg" data-act="finish" style="margin-top:10px;padding:20px;font-size:19px">🏁 Je suis rentré — finir la tournée</button></div>`;
+      <button class="btn primary lg" data-act="finish" style="margin-top:10px;padding:20px;font-size:19px">🏁 Je suis rentré — finir la tournée</button>
+      <button class="btn lg w100" data-act="finishChain" style="margin-top:10px;padding:18px;font-size:17px">➡️ Enchaîner sur une autre tournée</button></div>`;
   } else {
     h += `<p class="small muted" style="text-align:center">Après la dernière étape, l'étape « Retour » apparaît avec le bouton « Finir la tournée ».</p>`;
   }
@@ -1814,9 +1823,10 @@ function pointPdf(){
     if (cur.length) lines.push(cur);
     return lines;
   };
-  const rowsData = items.map(e => {
+  const rowsData = items.map((e, idx) => {
     const d = new Date(e.start); const ml = motifLayout(e);
-    return { cells: [`${JOURS_LONG[d.getDay()]} — ${momentJournee(e.sens)}`, dFr(e.date), hm(e.start), hm(e.end), hmDur(e.duree)], ml, km: e.kmCharge, h: Math.max(RH, ml.length * LH + 12, e.kmCharge != null ? 2 * LH + 12 : 0) };
+    const isLast = !(e.sortie && items[idx+1] && items[idx+1].sortie === e.sortie);
+    return { cells: [`${JOURS_LONG[d.getDay()]} — ${momentJournee(e.sens)}`, dFr(e.date), hm(e.start), hm(e.end), hmDur(e.duree)], ml, km: e.kmCharge, h: Math.max(RH, ml.length * LH + 12, e.kmCharge != null ? 2 * LH + 12 : 0, e.sortie && isLast ? 2 * LH + 12 : 0), sub: (e.sortie && isLast) ? sortieLignes(e) : null, joinNext: !!(e.sortie && !isLast) };
   });
   const tot = items.reduce((a, e) => a + (e.duree || 0), 0);
   const minH = 12 * RH;   // lignes vides comme sur le modèle papier
@@ -1853,11 +1863,12 @@ function pointPdf(){
     if (r){
       let x = M;
       r.cells.forEach((t, c) => { T(x + 6, y - 15, t, 9, c === 4); x += cols[c][1]; });
+      if (r.sub) T(M + cols.slice(0, 4).reduce((a, c) => a + c[1], 0) + 6, y - 15 - LH - 2, r.sub[0], 8, true);
       // kilométrage en charge, juste sous la durée de la tournée (colonne « Total des heures »)
       if (r.km != null) T(M + 110 + 90 + 110 + 110 + 6, y - 15 - LH, `Km en charge : ${r.km} km`, 7.5);
       r.ml.forEach((segs, i) => { let xx = M + cols.slice(0, 5).reduce((a, c) => a + c[1], 0) + 6; segs.forEach(sg => { T(xx, y - 14 - i * LH, sg.t, 9, false, sg.c); xx += txtW(sg.t, 9, false); }); });
     }
-    L(M, yBot, W - M, yBot);
+    if (!(r && r.joinNext)) L(M, yBot, W - M, yBot);
     let x = M; cols.forEach(([, w]) => { L(x, yBot, x, yTop); x += w; }); L(W - M, yBot, W - M, yTop);
     y = yBot; lastBot = yBot;
   });
@@ -1928,6 +1939,7 @@ function repText(){
   L.push("");
   repRows(items).forEach(r => L.push(`${r.date} — ${r.tournee} — ${r.trajet} : départ ${r.depart}, arrivée ${r.arrivee}, durée ${r.duree}, ${r.nb} enfant(s)${r.absents !== "—" ? ", absents : " + r.absents : ""}`));
   L.push("", `TOTAL : ${m.n} tournée(s) — ${durTxt(m.tot)}`);
+  sortieLines(items).forEach(x => L.push(x));
   const kmL = items.filter(e => e.kmCharge != null);
   if (kmL.length){ L.push("", "KILOMÉTRAGE EN CHARGE"); kmL.forEach(e => L.push(`${e.date} — ${e.tourneeNom} — ${sensNom(e.sens)} : ${e.kmCharge} km`)); }
   const fu = repPleins();
@@ -2709,6 +2721,40 @@ function manualSheet(){
     <button class="btn go w100" style="margin-top:12px" data-act="manualSave">Enregistrer dans l'historique</button>
     <button class="btn w100" style="margin-top:8px" data-act="close">Annuler</button>`);
 }
+function sortieGroupe(sid){
+  return allEntries().filter(x => x.sortie === sid).sort((a, b) => a.sortieN - b.sortieN);
+}
+function sortieInfo(e){
+  if (!e.sortie) return "";
+  const g = sortieGroupe(e.sortie);
+  const tot = g.reduce((t, x) => t + (x.duree || 0), 0);
+  return `🔗 Tournée ${e.sortieN} sur ${g.length} · sortie du ${dFr(g[0].date)} · durée totale : ${durTxt(tot)}`;
+}
+function sortieLignes(e){
+  if (!e.sortie) return null;
+  const g = sortieGroupe(e.sortie);
+  const tot = g.reduce((t, x) => t + (x.duree || 0), 0);
+  return [`Total : ${durTxt(tot)}`];
+}
+function sortieLines(items){
+  const ids = [...new Set(items.filter(e => e.sortie).map(e => e.sortie))];
+  return ids.map(sid => sortieGroupe(sid)).filter(g => g.length > 1).map(g => {
+    const tot = g.reduce((t, x) => t + (x.duree || 0), 0);
+    return `Sortie du ${dFr(g[0].date)} : ${g.map(x => "tournée " + x.sortieN + " (" + x.tourneeNom + ")").join(", ")} — durée totale ${durTxt(tot)}`;
+  });
+}
+// Rétroactivité : relie les tournées dont le début est à moins de 5 min de la fin de la précédente
+function relierSorties(){
+  const all = Object.values(H).flat().filter(Boolean).sort((a, b) => new Date(a.start) - new Date(b.start));
+  for (let k = 1; k < all.length; k++){
+    const prev = all[k-1], cur = all[k];
+    if (!prev.end || !cur.start || cur.sortie) continue;
+    const d = new Date(cur.start) - new Date(prev.end);
+    if (d < 0 || d >= 5 * 60000 || dayKey(prev.end) !== dayKey(cur.start)) continue;
+    if (!prev.sortie){ prev.sortie = prev.id; prev.sortieN = 1; }
+    cur.sortie = prev.sortie; cur.sortieN = (prev.sortieN || 1) + 1;
+  }
+}
 function renderHist(){
   const months = Object.keys(H).filter(mk => (H[mk]||[]).length).sort().reverse();
   if (!months.includes(histMonth)) months.unshift(histMonth);
@@ -2723,13 +2769,18 @@ function renderHist(){
       <div><span class="small muted">☀️ / 🌙</span><b>${items.filter(e=>e.sens==="matin").length} / ${items.filter(e=>e.sens==="soir").length}</b></div></div>`;
   if (!items.length) h += `<div class="card empty muted"><div class="big">🕓</div>Aucune tournée enregistrée ce mois-ci.<br><span class="small">Chaque tournée terminée s'ajoute ici avec son heure de début, de fin et sa durée.</span></div>`;
   let lastDay = "";
+  let openSid = null;
+  const boxClose = sid => { const g = sortieGroupe(sid); const tot = g.reduce((t, x) => t + (x.duree || 0), 0);
+    return `<div style="border-top:2px solid var(--go);margin-top:6px;padding-top:8px;display:flex;justify-content:space-between;font-weight:900"><span>🔗 Temps total transport</span><span>${durTxt(tot)}</span></div></div>`; };
   items.forEach(e => {
+    if (openSid && e.sortie !== openSid){ h += boxClose(openSid); openSid = null; }
+    if (e.sortie && e.sortie !== openSid){ h += `<div style="border:2px solid var(--go);border-radius:14px;padding:6px;margin-bottom:12px"><div class="small" style="font-weight:900;color:var(--go);padding:4px 6px">🔗 Tournées enchaînées — même sortie</div>`; openSid = e.sortie; }
     const d = new Date(e.start);
     if (e.date !== lastDay){ lastDay = e.date; h += `<div class="small muted" style="font-weight:900;margin:14px 2px 6px;text-transform:capitalize">${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}</div>`; }
     const open = openHist === e.id;
     h += `<div class="card"><div class="hist" data-act="histOpen" data-id="${e.id}">
       <span style="font-size:24px">${sensIcon(e.sens)}</span>
-      <div class="grow"><div style="font-weight:900">${esc(e.tourneeNom)}</div><div class="small muted">${hm(e.start)} → ${hm(e.end)} · ${e.nb} enfant${e.nb>1?"s":""}${e.remplace ? " · 🔁 "+esc(e.remplace) : ""}</div></div>
+      <div class="grow"><div style="font-weight:900">${esc(e.tourneeNom)}</div>${sortieInfo(e) ? `<div class="small" style="font-weight:800;color:var(--go)">${sortieInfo(e)}</div>` : ""}<div class="small muted">${hm(e.start)} → ${hm(e.end)} · ${e.nb} enfant${e.nb>1?"s":""}${e.remplace ? " · 🔁 "+esc(e.remplace) : ""}</div></div>
       <span class="dur">${durTxt(e.duree)}${e.kmCharge != null ? `<br><span class="small muted" style="font-weight:600">${e.kmCharge} km en charge</span>` : ""}</span></div>`;
     if (open){
       h += `<div class="row" style="margin-top:10px"><span class="small muted" style="font-weight:800">Début</span><input type="time" class="tm" data-act="histStart" data-id="${e.id}" value="${hmInput(e.start)}">
@@ -2742,6 +2793,7 @@ function renderHist(){
     }
     h += `</div>`;
   });
+  if (openSid) h += boxClose(openSid);
   return h;
 }
 
@@ -3395,6 +3447,9 @@ document.addEventListener("click", e => {
     case "finishArr": closeSheet(); finishRun(); break;
     case "msgs": msgsSheet(i); break;
     case "finish": finishRun(); break;
+    case "finishChain": finishRun(true); break;
+    case "finishChainArr": closeSheet(); finishRun(true); break;
+    case "cancelChain": S.chain = null; save(); render(); break;
     case "simOpen": { e.preventDefault(); const t = tour(id); sim = { id, date: t.dateUnique || nextSchoolDay(t, addDays(dayKey(new Date()), -1)), sens: "matin" }; simSheet(); break; }
     case "simDay": sim.date = addDays(sim.date, Number(id)); simSheet(); break;
     case "abort": confirmSheet("Abandonner la tournée ?", "Elle ne sera pas enregistrée dans l'historique.", "abortOk", "Oui, abandonner"); break;
